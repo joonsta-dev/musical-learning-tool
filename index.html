@@ -94,56 +94,393 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--warm);outline-
   #live{height:360px}
   #live #chord{height:2.3em;white-space:normal;overflow-y:auto}
 }
-</style><main><h1>Musical Learning Tool</h1><p>Lower octave <b>A S D F G H J</b> &nbsp;·&nbsp; Upper octave <b>Q W E R T Y U</b><br><small>Hold Shift (⇧) with a marked letter for a black key. Press several letters together to play a chord.</small></p>
+header,.bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}header h1{font-size:clamp(21px,4vw,30px)}.bar{justify-content:flex-start;margin-bottom:12px}.bar button{cursor:pointer;padding:7px 14px}#latch[aria-pressed=true]{background:var(--mint);color:#102335}#received{color:var(--warm);margin-left:auto;overflow-wrap:anywhere}#live #why{height:4.2em}#live #chord{font-size:clamp(23px,4vw,34px)}#live{height:286px}#keyboard{height:clamp(155px,24vh,240px)}#live #bass{font-size:14px}@media(max-width:600px){#live{height:318px}.bar{font-size:14px}#received{width:100%}}</style><main><header><h1>Musical Learning Tool</h1><label>Sound <select id="voice"><option value="grand">Grand Piano</option><option value="rhodes">Rhodes</option></select></label></header>
 <section class="panel" id="live" aria-live="polite"><small>Live chord from held keys</small><div id="chord">No keys held</div><div id="sub"></div><div id="held"></div><p id="why"></p><p id="bass" class="mut"></p><hr style="border-color:#3a5072"><small>Note played</small><div id="note">—</div><div id="freq">Tap a piano key</div></section>
-<section class="panel"><div id="wrap"><div id="keyboard" role="group" aria-label="Piano"></div></div></section>
+<section class="panel"><div class="bar"><button id="latch" aria-pressed="false">Latch</button><button id="clear">Clear</button><output id="received">0 keys</output></div><div id="wrap"><div id="keyboard" role="group" aria-label="Piano"></div></div><p><small>Play A W S E D for C through E. Turn on Latch to build chords one note at a time. Tap again to remove a note.</small></p></section>
 <section class="panel"><label>Root <select id="root"></select></label><label>Chord <select id="quality"><option value="none">None</option><option value="major">Major</option><option value="minor">Minor</option><option value="dim">Diminished</option><option value="aug">Augmented</option><option value="maj7">Major 7</option><option value="min7">Minor 7</option><option value="dom7">Dominant 7</option></select></label><button id="play">Play chord</button>
 <p id="formula">Choose a chord to highlight its notes.</p><p><small>Guide: green keys form the selected chord (a reference only, never used for detection). Blue keys with a white outline are keys you are holding now.</small></p></section></main>
 <script>(()=>{const names=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'],black=[1,3,6,8,10],forms={major:[0,4,7],minor:[0,3,7],dim:[0,3,6],aug:[0,4,8],maj7:[0,4,7,11],min7:[0,3,7,10],dom7:[0,4,7,10]},
 L={major:['major','major 3rd','perfect 5th'],minor:['minor','minor 3rd','perfect 5th'],dim:['diminished','minor 3rd','diminished 5th'],aug:['augmented','major 3rd','augmented 5th'],maj7:['major 7','major 3rd','perfect 5th','major 7th'],min7:['minor 7','minor 3rd','perfect 5th','minor 7th'],dom7:['dominant 7','major 3rd','perfect 5th','minor 7th']},
 INV=['Root position','First inversion','Second inversion','Third inversion'],iv=(q,i)=>i?L[q][i]:'root',$=s=>document.querySelector(s),
-root=$('#root'),quality=$('#quality'),kb=$('#keyboard'),buttons=new Map(),held=new Map(),letters='ASDFGHJQWERTYU',naturals=[0,2,4,5,7,9,11];
-names.forEach((n,i)=>root.add(new Option(n,i)));let ctx;
+root=$('#root'),quality=$('#quality'),kb=$('#keyboard'),buttons=new Map(),held=new Map();
+names.forEach((n,i)=>root.add(new Option(n,i)));
+let ctx;
+function sound(m) {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') ctx.resume();
+
+  const voice = (document.getElementById('voice')?.value || 'grand');
+  const freq = 440 * Math.pow(2, (m - 69) / 12);
+  const vel = 0.7;
+  const now = ctx.currentTime;
+
+  // Master compressor
+  if (!ctx._comp) {
+    const c = ctx.createDynamicsCompressor();
+    c.threshold.value = -18;
+    c.knee.value = 12;
+    c.ratio.value = 4;
+    c.attack.value = 0.003;
+    c.release.value = 0.25;
+    c.connect(ctx.destination);
+    ctx._comp = c;
+  }
+  const out = ctx._comp;
+
+  const nodes = [];
+  let released = false;
+
+  if (voice === 'rhodes') {
+    // FM tine: carrier + modulator
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(vel * 0.55, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(vel * 0.3, now + 0.4);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 6);
+    gain.connect(out);
+
+    const mod = ctx.createOscillator();
+    const modGain = ctx.createGain();
+    mod.frequency.value = freq * 1.0;
+    const modDepth = freq * (3.5 + (m - 60) * 0.04);
+    modGain.gain.setValueAtTime(modDepth, now);
+    modGain.gain.exponentialRampToValueAtTime(modDepth * 0.15, now + 0.5);
+    modGain.gain.exponentialRampToValueAtTime(0.001, now + 5);
+    mod.connect(modGain);
+
+    const car = ctx.createOscillator();
+    car.type = 'sine';
+    car.frequency.value = freq;
+    modGain.connect(car.frequency);
+    car.connect(gain);
+
+    // Bell tine overtone
+    const bell = ctx.createOscillator();
+    const bellG = ctx.createGain();
+    bell.frequency.value = freq * 5.02;
+    bellG.gain.setValueAtTime(vel * 0.07, now);
+    bellG.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
+    bell.connect(bellG); bellG.connect(out);
+
+    [mod, car, bell].forEach(o => { o.start(now); o.stop(now+6.1); nodes.push(o); });
+    nodes.push(gain, modGain, bellG);
+
+    return () => {
+      if (released) return; released = true;
+      const t = ctx.currentTime;
+      gain.gain.cancelScheduledValues(t);
+      gain.gain.setValueAtTime(gain.gain.value, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+      [mod, car, bell].forEach(o => o.stop(t + 0.5));
+    };
+
+  } else {
+    // Acoustic grand: multi-partial additive + hammer noise
+    const masterG = ctx.createGain();
+    masterG.gain.setValueAtTime(0, now);
+    masterG.gain.linearRampToValueAtTime(vel * 0.5, now + 0.006);
+    masterG.gain.exponentialRampToValueAtTime(vel * 0.28, now + 0.3);
+    masterG.gain.exponentialRampToValueAtTime(0.0001, now + 9);
+    masterG.connect(out);
+
+    const partials = [
+      [1, 1.0], [2, 0.45], [3, 0.25], [4, 0.14],
+      [5, 0.08], [6, 0.05], [7, 0.03], [8, 0.018]
+    ];
+    const inharmonicity = 0.00018 * Math.pow(m / 108, 2);
+    const oscs = partials.map(([n, amp]) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      const f = freq * n * Math.sqrt(1 + inharmonicity * n * n);
+      o.frequency.value = f + (Math.random() - 0.5) * 0.5;
+      o.detune.value = (Math.random() - 0.5) * 1.5;
+      const decay = 7 / (n * 0.9);
+      g.gain.setValueAtTime(amp * vel, now);
+      g.gain.exponentialRampToValueAtTime(amp * vel * 0.6, now + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+      o.connect(g); g.connect(masterG);
+      o.start(now); o.stop(now + decay + 0.1);
+      nodes.push(o, g);
+      return o;
+    });
+
+    // Hammer thump
+    const buf = ctx.createBuffer(1, ctx.sampleRate * 0.04, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.006));
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const hg = ctx.createGain();
+    hg.gain.value = vel * 0.12;
+    const hf = ctx.createBiquadFilter();
+    hf.type = 'bandpass'; hf.frequency.value = 1200 + m * 20; hf.Q.value = 0.8;
+    src.connect(hf); hf.connect(hg); hg.connect(out);
+    src.start(now); nodes.push(src, hg, hf);
+
+    return () => {
+      if (released) return; released = true;
+      const t = ctx.currentTime;
+      masterG.gain.cancelScheduledValues(t);
+      masterG.gain.setValueAtTime(masterG.gain.value, t);
+      masterG.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      oscs.forEach(o => { try { o.stop(t + 0.6); } catch(e){} });
+    };
+  }
+}
+
 const nm=m=>names[m%12]+(Math.floor(m/12)-1);
-function sound(m){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;ctx=ctx||new AC();ctx.resume();let t=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain();o.type='triangle';o.frequency.value=440*Math.pow(2,(m-69)/12);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.14,t+.025);g.gain.exponentialRampToValueAtTime(.0001,t+.9);o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.92)}
-function down(id,m){if(held.has(id))return;held.set(id,m);sound(m);$('#note').textContent=nm(m);$('#freq').textContent=(440*Math.pow(2,(m-69)/12)).toFixed(1)+' Hz';paint()}
-function up(id){if(held.delete(id))paint()}
-function clearAll(){held.clear();paint()}
+// ── helpers ──────────────────────────────────────────────
+const _n=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+const _enh={1:'D♭',3:'E♭',6:'G♭',8:'A♭',10:'B♭'};
+const _nn=(pc,flat=false)=>flat&&_enh[pc]?_enh[pc]:_n[pc];
+
+const _forms={
+  'power':[0,7],
+  'major':[0,4,7],'minor':[0,3,7],'dim':[0,3,6],'aug':[0,4,8],
+  'sus2':[0,2,7],'sus4':[0,5,7],
+  '6':[0,4,7,9],'m6':[0,3,7,9],
+  'maj7':[0,4,7,11],'min7':[0,3,7,10],'dom7':[0,4,7,10],
+  'dim7':[0,3,6,9],'m7b5':[0,3,6,10],
+  '7sus4':[0,5,7,10],'7sus2':[0,2,7,10],
+  'add9':[0,2,4,7],'madd9':[0,2,3,7],
+  'Cadd9add11':[0,2,4,5,7],
+  'maj9':[0,2,4,7,11],'min9':[0,2,3,7,10],'dom9':[0,2,4,7,10],
+  '6/9':[0,2,4,7,9],
+  'maj13with9':[0,2,4,7,9,11],
+  '11':[0,2,4,5,7,10],'maj11':[0,4,5,7,11],'min11':[0,3,5,7,10],
+  '13':[0,4,7,9,10],'maj13':[0,4,7,9,11],'min13':[0,3,7,9,10],
+  'dom7b9':[0,1,4,7,10],'dom7#9':[0,3,4,7,10],
+  'dom7#11':[0,4,6,7,10],'dom7b13':[0,4,7,8,10],
+  'dom7alt':[0,1,3,4,7,10],'dom9#11':[0,2,4,6,7,10],
+  'minmaj7':[0,3,7,11],'augmaj7':[0,4,8,11],'aug7':[0,4,8,10],
+};
+
+const _labels={
+  'power':'power (5)','major':'major','minor':'minor','dim':'diminished',
+  'aug':'augmented','sus2':'suspended 2nd','sus4':'suspended 4th',
+  '6':'major 6','m6':'minor 6','maj7':'major 7','min7':'minor 7',
+  'dom7':'dominant 7','dim7':'diminished 7','m7b5':'half-diminished (m7♭5)',
+  '7sus4':'7sus4','7sus2':'7sus2','add9':'add9','madd9':'minor add9',
+  'Cadd9add11':'add9(add11)',
+  'maj9':'major 9','min9':'minor 9','dom9':'dominant 9','6/9':'6/9',
+  'maj13with9':'maj13 (with 9)',
+  '11':'dominant 11','maj11':'major 11','min11':'minor 11',
+  '13':'dominant 13','maj13':'major 13','min13':'minor 13',
+  'dom7b9':'7♭9','dom7#9':'7♯9','dom7#11':'7♯11','dom7b13':'7♭13',
+  'dom7alt':'7alt','dom9#11':'9♯11','minmaj7':'minor/major 7',
+  'augmaj7':'augmented major 7','aug7':'augmented 7',
+};
+
+// compact symbol dictionary keyed by quality token
+const _sym={
+  'power':'5','major':'','minor':'m','dim':'dim','aug':'+',
+  'sus2':'sus2','sus4':'sus4',
+  '6':'6','m6':'m6','maj7':'maj7','min7':'m7','dom7':'7',
+  'dim7':'°7','m7b5':'ø7',
+  '7sus4':'7sus4','7sus2':'7sus2','add9':'add9','madd9':'madd9',
+  'Cadd9add11':'add9(add11)',
+  'maj9':'maj9','min9':'m9','dom9':'9','6/9':'6/9',
+  'maj13with9':'maj13','11':'11','maj11':'maj11','min11':'m11',
+  '13':'13','maj13':'maj13','min13':'m13',
+  'dom7b9':'7♭9','dom7#9':'7♯9','dom7#11':'7♯11','dom7b13':'7♭13',
+  'dom7alt':'7alt','dom9#11':'9♯11','minmaj7':'mΔ7',
+  'augmaj7':'+maj7','aug7':'+7',
+};
+
+const _inv=['root position','1st inversion','2nd inversion',
+            '3rd inversion','4th inversion','5th inversion'];
+
+function _rotate(arr,n){return[...arr.slice(n),...arr.slice(0,n)];}
+
+function _matchName(r,q){
+  const useFlat=[1,3,5,6,8,10].includes(r);
+  const root=_nn(r,useFlat);
+  const lbl=_labels[q]||q;
+  const badge=root+(_sym[q]!==undefined?_sym[q]:lbl);
+  const title=root+(lbl&&lbl!=='major'?' '+lbl:'');
+  return{title,badge,label:lbl,short:badge,full:root+' '+lbl};
+}
+
+// ── main matcher ─────────────────────────────────────────
+function nearest(pcs,bass){
+  const scores=[];
+  for(let r=0;r<12;r++){
+    for(const[q,form]of Object.entries(_forms)){
+      const target=new Set(form.map(i=>(r+i)%12));
+      const pcsSet=new Set(pcs);
+      const extra=[...pcsSet].filter(x=>!target.has(x));
+      const missing=[...target].filter(x=>!pcsSet.has(x));
+      const hasRoot=pcsSet.has(r);
+      const bassMatch=target.has(bass);
+      let score=extra.length*2+missing.length;
+      if(!hasRoot)score+=3;
+      if(!bassMatch)score+=2;
+      if(score<=4)scores.push({r,q,score,extra,missing,hasRoot,bassMatch});
+    }
+  }
+  if(!scores.length)return{title:'Unknown',badge:'?',
+    explain:'No close match found',bassText:''};
+  scores.sort((a,b)=>a.score-b.score);
+  const best=scores[0];
+  const useFlat=[1,3,5,6,8,10].includes(best.r);
+  const {title,badge}=_matchName(best.r,best.q);
+  const bassNote=_nn(bass,useFlat);
+  const extraNames=best.extra.map(x=>_nn(x,useFlat)).join(', ')||'none';
+  const missNames=best.missing.map(x=>_nn(x,useFlat)).join(', ')||'none';
+  const rootWarn=best.hasRoot?'':'root missing, ';
+  const explain=`Closest match (not exact): ${title}. `
+    +`${rootWarn}Extra notes: ${extraNames}; Missing: ${missNames}.`;
+  const bassText=best.bassMatch
+    ?`${bassNote} in bass`
+    :`${bassNote} in bass (not in ${title} — possible slash chord)`;
+  return{title:`${title}?`,badge:`${badge}?`,explain,bassText};
+}
 function analyze(ms){
- if(!ms.length)return['No keys held','','Press and hold a few keys at once (try A, D and G). The chord name appears here, with a plain explanation.',''];
- const pcs=[...new Set(ms.map(m=>m%12))],bs=ms[0]%12,hit=[],part=[];
- for(let r=0;r<12;r++)for(const q in forms){const s=forms[q].map(x=>(r+x)%12),all=pcs.every(p=>s.includes(p));
-  if(all&&s.length==pcs.length)hit.push({r,q,s});else if(all&&s.length>pcs.length)part.push(names[r]+' '+L[q][0]+' (add '+s.filter(p=>!pcs.includes(p)).map(p=>names[p]).join(' + ')+')')}
- const dup=ms.length>pcs.length?` Octave duplicates: ${ms.length} keys make ${pcs.length} distinct notes.`:'';
- if(hit.length){const h=hit.find(x=>x.r==bs)||hit[0],d=h.s.indexOf(bs),R=names[h.r],alt=hit.filter(x=>x!=h).map(x=>names[x.r]+' '+L[x.q][0]);
-  return[R+' '+L[h.q][0]+(d?' / '+names[bs]:''),INV[d]+' · exact match',`${R} ${L[h.q][0]} = ${h.s.map((p,i)=>names[p]+' ('+iv(h.q,i)+')').join(' + ')}.`+dup+(alt.length?` Same notes also read as ${alt.join(', ')}.`:''),`Bass note ${names[bs]} is the ${iv(h.q,d)}${d?' — chord notes are rearranged above it.':' — chord is in root position.'}`]}
- if(pcs.length==1)return[nm(ms[0]),'Single note','One note name is held; add more different notes to form a chord.'+dup,`Bass: ${names[bs]}`];
- if(part.length)return['Partial chord','Not a full chord yet',`You are holding ${pcs.map(p=>names[p]).join(' + ')}, which is only part of a chord. Add the missing note to finish one, for example: ${part.slice(0,4).join(', ')}${part.length>4?' +'+(part.length-4)+' more':''}.`+dup,`Lowest note: ${names[bs]}`];
- return['Unknown chord','No supported match',`${pcs.map(p=>names[p]).join(' + ')} is not one of the 7 supported qualities (major, minor, diminished, augmented, major 7, minor 7, dominant 7).`+dup,`Lowest note: ${names[bs]}`]}
+  if(!ms.length)return[
+    'No keys held','',
+    'Hold one or more keys simultaneously. Try A+D+G (C major) or A+D+G+J (Cmaj7). The chord name appears here with an explanation.',
+    ''];
+
+  const sorted=[...ms].sort((a,b)=>a-b);
+  const bass=sorted[0]%12;
+  const pcs=[...new Set(sorted.map(m=>m%12))];
+  const pcSet=new Set(pcs);
+  const dup=ms.length>pcs.length
+    ?` (${ms.length} keys = ${pcs.length} distinct pitch classes)`:'';
+
+  const exact=[],partial=[];
+
+  for(let r=0;r<12;r++){
+    for(const q in _forms){
+      const s=_forms[q].map(x=>(r+x)%12);
+      const sSet=new Set(s);
+      const covered=pcs.filter(p=>sSet.has(p));
+      const missing=s.filter(p=>!pcSet.has(p));
+      const extra=pcs.filter(p=>!sSet.has(p));
+
+      if(covered.length===pcs.length && missing.length===0){
+        // exact: all pcs accounted for, no extras outside form
+        // pcs may be subset of s (octave dup already stripped)
+        if(extra.length===0){
+          const invIdx=s.indexOf(bass);
+          const inv=invIdx>=0?invIdx:0;
+          exact.push({r,q,s,inv,slash:invIdx>0});
+        }
+      } else if(extra.length===0 && missing.length>0 && missing.length<=2){
+        partial.push({r,q,s,missing,covered:covered.length});
+      }
+    }
+  }
+
+  // ── single note ──
+  if(pcs.length===1){
+    return[_n[bass],'Single note',
+      `One note (${_n[bass]}). Add more notes to form a chord.`+dup,
+      `Pitch class: ${_n[bass]}`];
+  }
+
+  // ── exact matches ──
+  if(exact.length){
+    // prefer root-position, then by formula richness desc
+    exact.sort((a,b)=>{
+      if(a.slash!==b.slash)return a.slash?1:-1;
+      return b.s.length-a.s.length;
+    });
+    const best=exact[0];
+    const nm=_matchName(best.r,best.q);
+    const slashNote=best.slash?`/${_nn(bass)}`:'';
+    const title=nm.short+slashNote;
+    const invDesc=best.s.length>4&&best.inv?'Bass '+_nn(bass):_inv[best.inv]||'';
+    const noteList=best.s.map(p=>_nn(p)).join(' – ');
+
+    const alts=exact.slice(1).map(x=>{
+      const an=_matchName(x.r,x.q);
+      return an.short+(x.slash?`/${_nn(bass)}`:'');
+    });
+    const altStr=alts.length?`\nAlso reads as: ${alts.join(', ')}.`:'';
+
+    const explain=`${nm.full}: ${noteList}. `
+      +`Bass is ${_nn(bass)} → ${invDesc}.`+dup+altStr;
+
+    const badge=best.q==='Cadd9add11'?'Major pentachord · five adjacent scale notes':invDesc;
+    return[title, badge, explain,
+      `Root: ${_nn(best.r)} · form: ${_labels[best.q]||best.q}`];
+  }
+
+  // ── partial matches ──
+  if(partial.length){
+    partial.sort((a,b)=>a.missing.length-b.missing.length||Number(b.r===bass)-Number(a.r===bass)||b.covered-a.covered);
+    const top=partial.slice(0,5);
+    const suggestions=top.map(p=>{
+      const nm=_matchName(p.r,p.q);
+      const miss=p.missing.map(x=>_nn(x)).join('+');
+      return `${nm.short} (add ${miss})`;
+    });
+    const pcsStr=pcs.map(p=>_nn(p)).join(' + ');
+    return[
+      'Partial / incomplete','No exact match yet',
+      `Holding ${pcsStr}${dup}. Closest matches:\n${suggestions.join('\n')}`,
+      `Add the missing note(s) to complete a chord.`];
+  }
+
+  const n=nearest(pcs,bass);return [n.badge==='?'?'Note cluster':n.badge,'No exact match',n.explain,n.bassText]}
 function paint(){
  const ms=[...new Set(held.values())].sort((a,b)=>a-b),[t,s,w,b]=analyze(ms),f=forms[quality.value],pcs=f?f.map(x=>(+root.value+x)%12):[];
  $('#chord').textContent=t;$('#sub').textContent=s;$('#why').textContent=w;$('#bass').textContent=b;
  $('#held').innerHTML=ms.length?ms.map(m=>'<span class="chip">'+nm(m)+'</span>').join(''):'<small>Held notes: none</small>';
  buttons.forEach((el,m)=>{const on=ms.includes(m);el.classList.toggle('guide',pcs.includes(m%12));el.classList.toggle('on',on);el.setAttribute('aria-pressed',on)});
  $('#formula').textContent=pcs.length?'Guide — '+names[+root.value]+' '+quality.options[quality.selectedIndex].text+': '+pcs.map(i=>names[i]).join(' · '):'Choose a chord to highlight its notes.'}
-addEventListener('keydown',e=>{
- if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest?.('input,textarea,select,[contenteditable]'))return;
- const i=letters.indexOf(e.code.slice(3));
- if(!/^Key[A-Z]$/.test(e.code)||i<0||e.repeat||held.has('k'+e.code))return;
- let m=48+12*Math.floor(i/7)+naturals[i%7];if(e.shiftKey&&black.includes((m+1)%12))m++;
- e.preventDefault();down('k'+e.code,m)});
-addEventListener('keyup',e=>up('k'+e.code));
+const keyMap = {
+  KeyA:60,KeyW:61,KeyS:62,KeyE:63,KeyD:64,KeyF:65,KeyT:66,KeyG:67,
+  KeyY:68,KeyH:69,KeyU:70,KeyJ:71,KeyK:72,KeyO:73,KeyL:74,KeyP:75,
+  Semicolon:76,Quote:77,BracketLeft:78,KeyZ:79,BracketRight:80,
+  KeyX:81,Backslash:82,KeyC:83
+};
+
+const keyLabel = {
+  KeyA:'A',KeyW:'W',KeyS:'S',KeyE:'E',KeyD:'D',KeyF:'F',KeyT:'T',KeyG:'G',
+  KeyY:'Y',KeyH:'H',KeyU:'U',KeyJ:'J',KeyK:'K',KeyO:'O',KeyL:'L',KeyP:'P',
+  Semicolon:';',Quote:"'",BracketLeft:'[',KeyZ:'Z',BracketRight:']',
+  KeyX:'X',Backslash:'\\',KeyC:'C'
+};
+
+const isBlack = m => [1,3,6,8,10].includes(m%12);
+
+const whitesBefore = m => {
+  let w=0;
+  for(let i=60;i<m;i++) if(!isBlack(i)) w++;
+  return w;
+};
+
+const totalWhites = (() => {
+  let w=0;
+  for(let i=60;i<=83;i++) if(!isBlack(i)) w++;
+  return w;
+})();
+
+const heldKeys=new Set(),releases=new Map();let latchMode=false;
+function refresh(){const list=[...heldKeys].map(c=>keyLabel[c]);$('#received').textContent=list.length+' physical · '+(list.join(' ')||'—');paint()}
+function up(id){if(!held.delete(id))return;releases.get(id)?.();releases.delete(id);refresh()}
+function down(id,m){if(latchMode){id='lat'+m;if(held.has(id)){up(id);return}}
+ held.set(id,m);$('#note').textContent=nm(m);$('#freq').textContent=(440*2**((m-69)/12)).toFixed(1)+' Hz';refresh();try{releases.set(id,sound(m))}catch(e){$('#freq').textContent='Audio unavailable'}}
+function clearAll(){for(const r of releases.values())r();releases.clear();held.clear();heldKeys.clear();refresh()}
+$('#clear').onclick=clearAll;$('#latch').onclick=()=>{clearAll();latchMode=!latchMode;$('#latch').setAttribute('aria-pressed',latchMode);$('#latch').textContent=latchMode?'Latch on':'Latch'};
+$('#voice').onchange=e=>{clearAll();e.target.blur()};
+addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest?.('input,textarea,select,[contenteditable]'))return;
+ if(e.code==='Escape')return clearAll();
+ if(!keyMap[e.code])return;e.preventDefault();if(e.repeat||heldKeys.has(e.code))return;
+ heldKeys.add(e.code);down(e.code,keyMap[e.code])});
+addEventListener('keyup',e=>{if(heldKeys.delete(e.code)){up(e.code);refresh()}});
 addEventListener('blur',clearAll);document.addEventListener('visibilitychange',()=>document.hidden&&clearAll());
-for(let m=48;m<72;m++){let b=document.createElement('button'),isBlack=black.includes(m%12);b.type='button';b.className=isBlack?'black':'white';b.textContent=names[m%12];
- const letter=letters[7*Math.floor((m-48)/12)+naturals.indexOf(m%12-Number(isBlack))];
- let tag=document.createElement('kbd');tag.textContent=(isBlack?'⇧':'')+letter;b.append(tag);
- b.setAttribute('aria-keyshortcuts',(isBlack?'Shift+':'')+letter);b.setAttribute('aria-label',nm(m));
- if(isBlack){let whites=Array.from({length:m-48},(_,i)=>48+i).filter(x=>!black.includes(x%12)).length;b.style.left=whites/14*100+'%'}
+for(let m=60;m<84;m++){let b=document.createElement('button'),isBlack=black.includes(m%12);b.type='button';b.className=isBlack?'black':'white';b.textContent=names[m%12];
+ const letter=keyLabel[Object.keys(keyMap).find(c=>keyMap[c]===m)];const tag=document.createElement('kbd');tag.textContent=letter;b.append(tag);b.setAttribute('aria-keyshortcuts',letter);if(isBlack){let whites=Array.from({length:m-60},(_,i)=>60+i).filter(x=>!black.includes(x%12)).length;b.style.left=whites/14*100+'%'}
  b.addEventListener('pointerdown',e=>{e.preventDefault();try{b.setPointerCapture(e.pointerId)}catch(_){}down('p'+e.pointerId,m)});
  ['pointerup','pointercancel','lostpointercapture'].forEach(t=>b.addEventListener(t,e=>up('p'+e.pointerId)));
  b.addEventListener('contextmenu',e=>e.preventDefault());
  b.addEventListener('click',e=>{if(e.detail===0){const id='c'+m;down(id,m);setTimeout(()=>up(id),350)}});
  kb.append(b);buttons.set(m,b)}
 root.onchange=quality.onchange=e=>{paint();e.target.blur()};
-$('#play').onclick=()=>{if(quality.value==='none')quality.value='major';paint();forms[quality.value].forEach(i=>sound(60+(+root.value+i)%12))};
+$('#play').onclick=()=>{if(quality.value==='none')quality.value='major';paint();forms[quality.value].forEach(i=>setTimeout(sound(60+(+root.value)+i),1400))};
 paint()})();</script></html>
+
