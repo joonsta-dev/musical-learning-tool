@@ -93,6 +93,15 @@ button.progBtn,button.hchip{display:flex;flex-direction:column;align-items:flex-
 .bk-orn2{font-size:44px;line-height:1;opacity:.9;text-shadow:0 -1px 0 #0008,0 1px 0 #fff3}.bk-ttl{font:700 46px/1.1 Georgia,'Times New Roman',serif;letter-spacing:.04em;text-shadow:0 -1px 0 #000a,0 1px 0 #fff3;padding:0 40px 0 56px}
 .bk-rule{width:48%;height:0;border-top:2px solid rgba(233,194,122,.6);box-shadow:0 -1px 0 #0006,0 1px 0 #fff2;margin-left:26px}.bk-hint{font:italic 14px Georgia,serif;opacity:.65;margin-left:26px}
 @keyframes bkCoverIn{from{transform:scale(.94);opacity:.4}to{transform:none;opacity:1}}@media(prefers-reduced-motion:reduce){.bk-closedbook{animation:none}}
+
+/* --- single-page mode: the whole palette is half size, and the three sections below re-flow to fit --- */
+#analysis.half{width:50%;min-width:min(100%,540px);margin-left:auto;margin-right:auto}
+#analysis.half .bk-spread.single{max-width:none}#analysis.half .bk-page{padding:18px 20px 40px}
+#analysis.half h2 small,#analysis.half .an-sec h3 small{display:block;margin-left:0;font-size:12px}
+#analysis.half .an-grid,#analysis.half .an-line{grid-template-columns:repeat(2,minmax(0,1fr))}
+#analysis.half .an-chips{gap:6px}#analysis.half .an-chip{min-width:46px;padding:4px 6px 5px}#analysis.half .an-chip b{font-size:20px}#analysis.half .an-chip.long b{font-size:26px}
+#analysis.half .an-tabs{flex-wrap:wrap;gap:6px}#analysis.half .an-tab{padding:6px 12px}
+#analysis.half .an-cc b{font-size:17px}#analysis.half .an-cc .rn{font-size:14px}#analysis.half .bk-row{gap:6px}#analysis.half .an-play{padding:6px 9px;font-size:13px}
 /* ===== SAXOPHONE STYLES — everything below is scoped to #saxview or body.sax; piano styles are above ===== */
 body.sax main>:not(#saxview):not(#top){display:none}body.sax #inst,body.sax #drivebox,body.sax #rmenu{display:none}#saxtag{display:none;font-size:16px;font-weight:700;color:#d9a066}/* header bar (both tabs): its own darker shade of brown, and it travels with you as you scroll */
 #smBtn{box-sizing:border-box;width:124px;padding:6px 8px;font-size:13px;text-align:center;overflow:hidden;text-overflow:ellipsis;border-radius:999px;background:#4f3f31;color:#f5ebdc;border:1px solid #8f7b66;cursor:pointer;white-space:nowrap}#smBtn:hover{background:#5f4c3b}#smBtn[data-st=ready]{color:#c2d08a;border-color:#8a9a5b}#smBtn[data-st=error]{color:#ffc61a;border-color:#c98a1b}#smBtn[data-st=off]{color:#a89580}#smBtn[data-st=loading]{color:#ffd166}
@@ -582,7 +591,7 @@ $('#songclose').onclick=()=>{stopSong();setAlong(false);$('#songpanel').hidden=t
    ##   domain). Add another song by adding another entry to AN_CASES. Registered in CePalettes.       ##
    ===================================================================================================== */
 (function(){
-const AN_BEAT=600,AN_PER=4;                       /* ms per beat; bars per line of notation */
+const AN_BEAT=600,ANP=4;                       /* ms per beat; bars per line of notation */
 const MAJ=[0,2,4,5,7,9,11],RN=['I','II','III','IV','V','VI','VII'],aSP=SP,aHF=SP/2;   /* same staff size as the piano staff, so the clef/accidental outlines fit */
 const aNote=s=>{const m=/^([A-G])([#b]?)(\d)$/.exec(s),L=SLET[m[1]],acc=m[2]==='#'?1:m[2]==='b'?-1:0,o=+m[3];return{L,acc,o,m:12*(o+1)+SNM[m[1]]+acc,step:7*o+L,name:m[1]+(acc>0?'♯':acc<0?'♭':'')+o}};
 
@@ -641,6 +650,7 @@ const INK='#2b2f38',BROWN='#7a4a1f';
 function natural(g,x,y){el('path',{d:'M'+(x-2.6)+' '+(y-9)+'V'+(y+3.5)+'L'+(x+2.6)+' '+(y+1.4)+'V'+(y+10.5)+'M'+(x+2.6)+' '+(y+9)+'V'+(y-3.5)+'L'+(x-2.6)+' '+(y-1.4),fill:'none',stroke:INK,'stroke-width':1.3},g)}
 function accidental(g,n,x,y){const need=n.acc!==(keyAcc[n.step%7]||0);if(!need)return false;n.acc>0?glyph('sharp',x,y,g):n.acc<0?glyph('flat',x,y,g):natural(g,x,y);return true}
 function draw(o){
+ const AN_PER=o.per||ANP;
  const W=o.W,PICK=.5,R=12,top=o.bass?42:36,bassOff=30,sysH=o.bass?(o.sysH||168):(o.sysH||100),nsys=Math.ceil((o.bars.length-1)/AN_PER),H=top+nsys*sysH+2;
  const svg=el('svg',{viewBox:'0 0 '+W+' '+H,class:'an-svg',role:'img','aria-label':o.label||'Notation'}),refs={mel:{},ch:{},bar:{}};
  const gt=s=>top+s*sysH,yT=(sys,st)=>gt(sys)+(38-st)*aHF,yB=(sys,st)=>gt(sys)+(38-st)*aHF+bassOff,rx=aSP*.62,ry=aSP*.46;
@@ -785,7 +795,7 @@ const bkSave=()=>{try{localStorage.setItem('ce-an-book',JSON.stringify({closed:b
 const bkAtStart=()=>cur===0&&(!bkSingle||side===0),bkAtEnd=()=>cur===SPREADS.length-1&&(!bkSingle||side===1);
 function bkRender(){
  const L=$('#bkL'),R=$('#bkR'),s=SPREADS[cur],N=SPREADS.length,sp=$('#bkSpread');
- BK.classList.toggle('closed',bkClosed);$('#bkClosed').hidden=!bkClosed;sp.classList.toggle('single',bkSingle);
+ BK.classList.toggle('closed',bkClosed);$('#analysis').classList.toggle('half',bkSingle);$('#bkClosed').hidden=!bkClosed;sp.classList.toggle('single',bkSingle);
  L.hidden=bkSingle&&side===1;R.hidden=bkSingle&&side===0;
  L.textContent='';R.textContent='';bookRefs=null;
  L.append(s.l(),h('div','bk-no',pn(cur)[0]));R.append(s.r(),h('div','bk-no',pn(cur)[1]));
@@ -812,7 +822,7 @@ function bkStep(dir){
 function bkClose(){stopAll();clearTimeout(flipT);['bkL','bkR'].forEach(i=>$('#'+i).classList.remove('flip-out-r','flip-out-l','flip-in-l','flip-in-r'));bkClosed=true;bkSave();bkRender();$('#bkOpen').focus({preventScroll:true})}
 function bkOpen(){bkClosed=false;bkSave();bkRender();const n=$('#bkNext');n&&n.focus({preventScroll:true})}
 $('#bkPrev').onclick=()=>bkStep(-1);$('#bkNext').onclick=()=>bkStep(1);$('#bkOpen').onclick=bkOpen;
-$('#bkMode').onclick=()=>{bkSingle=!bkSingle;if(!bkSingle)side=0;stopAll();bkSave();bkRender()};
+$('#bkMode').onclick=()=>{bkSingle=!bkSingle;if(!bkSingle)side=0;stopAll();bkSave();bkRender();renderReh()};
 BK.addEventListener('keydown',e=>{if(bkClosed)return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();e.stopPropagation();bkStep(e.key==='ArrowRight'?1:-1)}});
 /* the whole Song analysis box can be minimised to its title bar */
 const AN=$('#analysis');let anMin=false;try{anMin=localStorage.getItem('ce-an-min')==='1'}catch(e){}
@@ -859,7 +869,7 @@ function renderReh(){
  const rn=h('div','an-rn');for(let k=1;k<BARS.length;k++)rn.append(h('span','','',[h('small','',k+' '),document.createTextNode(CB[sty][k].map(c=>c.v.roman).join('  '))]));
  box.append(h('div','an-lab','Roman numerals (bar number, then the degree of each chord)'),rn);
  const hostW=h('div','an-reh-sheet');box.append(h('div','an-lab','Melody (treble) and left-hand voicing (bass)'),hostW);
- rehRefs=draw({host:hostW,bars:BARS,chords:CB[sty],W:1000,syms:true,bass:true,sysH:168,label:CASE.title+' in '+S.name+' style: melody and left-hand voicing'});
+ rehRefs=draw({host:hostW,bars:BARS,chords:CB[sty],W:bkSingle?640:1000,per:bkSingle?3:4,syms:true,bass:true,sysH:168,label:CASE.title+' in '+S.name+' style: melody and left-hand voicing'});
  const row=h('div','bk-row');
  row.append(playBtn('▶ Play melody and chords',()=>sty,'full',()=>rehRefs),playBtn('▶ Chords only',()=>sty,'chords',()=>rehRefs),playBtn('▶ Melody only',()=>sty,'melody',()=>rehRefs));box.append(row);
  const why=h('div','an-why');why.append(h('div','an-lab','What changed and why'));const ul=h('ul','bk-ul');S.why.forEach(t=>ul.append(h('li','',t)));why.append(ul);box.append(why)}
