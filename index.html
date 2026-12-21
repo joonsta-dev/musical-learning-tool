@@ -263,7 +263,11 @@ function engine(){
   for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,3)}
   conv.buffer=ir;dry.gain.value=.85;wet.gain.value=.5;master.gain.value=.9;
   [dry,wet,master,comp].forEach(n=>{n.channelCount=2;n.channelCountMode='explicit'});eq=[['lowshelf',200],['peaking',1000],['highshelf',4500]].map(([ty,f])=>{const n=ctx.createBiquadFilter();n.type=ty;n.frequency.value=f;if(ty==='peaking')n.Q.value=.7;return n});
-  conv.connect(wet);dry.connect(eq[0]);wet.connect(eq[0]);eq[0].connect(eq[1]);eq[1].connect(eq[2]);eq[2].connect(comp);comp.connect(master);master.connect(ctx.destination);
+  conv.connect(wet);dry.connect(eq[0]);wet.connect(eq[0]);eq[0].connect(eq[1]);eq[1].connect(eq[2]);eq[2].connect(comp);comp.connect(master);
+  /* limiter: the compressor (a quicker attack) first, then a soft clipper that can never go past ±0.98, so stacked voices (chords, quick clicks, bass notes in phase) can't clip into a loud harsh burst */
+  comp.attack.value=.002;
+  const lim=ctx.createWaveShaper(),cv=new Float32Array(2049);for(let i=0;i<2049;i++){const x=Math.abs(i/1024-1),y=x<.6?x:.6+.38*Math.tanh((x-.6)/.38);cv[i]=(i<1024?-1:1)*y}
+  lim.curve=cv;lim.oversample='2x';lim.channelCount=2;lim.channelCountMode='explicit';master.connect(lim);lim.connect(ctx.destination);
   /* one bus per instrument: its own reverb send (and, for the Rhodes, a drive stage) */
   ['grand','rhodes','sax'].forEach(k=>{const inp=ctx.createGain(),send=ctx.createGain();inp.channelCount=2;inp.channelCountMode='explicit';let head=inp,b={in:inp,send};
    if(k==='rhodes'){const pre=ctx.createGain(),sh=ctx.createWaveShaper(),post=ctx.createGain();inp.connect(pre);pre.connect(sh);sh.connect(post);head=post;Object.assign(b,{pre,sh,post})}
@@ -320,7 +324,7 @@ function chan(c,m,t,lpA,lpB,spread){
   if(pn){pn.pan.value=Math.max(-1,Math.min(1,Math.max(-.45,Math.min(.45,(m-64)/70))+sg*spread));lp.connect(pn);pn.connect(buses[instrument].in)}else lp.connect(buses[instrument].in);
   return env})
 }
-function finish(c,t,envs,oscs){let done=false;return{release(){if(done)return;done=true;const r=Math.max(c.currentTime,t+.18);envs.forEach(e=>{e.gain.cancelScheduledValues(r);e.gain.setTargetAtTime(0,r,.12)});oscs.forEach(o=>{try{o.stop(r+1)}catch(e){}})}}}
+function finish(c,t,envs,oscs){let done=false;return{release(){if(done)return;done=true;const r=Math.max(c.currentTime,t+.18);envs.forEach(e=>{e.gain.cancelScheduledValues(r);e.gain.setTargetAtTime(0,r,.12)});oscs.forEach(o=>{try{o.stop(r+.8)}catch(e){}})}}}
 function noiseTick(c,t,f0,envs,lvl){const ns=c.createBufferSource(),bp=c.createBiquadFilter(),ng=c.createGain();ns.buffer=noiseBuf;bp.type='bandpass';bp.frequency.value=Math.min(f0*3,6000);bp.Q.value=.8;ng.gain.value=lvl;ns.connect(bp);bp.connect(ng);envs.forEach(e=>ng.connect(e));ns.start(t)}
 /* Stage grand: inharmonic partials with their own decays, detuned string pairs (one string per side), hammer thump */
 function grand(m){
