@@ -1,23 +1,149 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Musical Learning Tool</title><style>body{font-family:system-ui;background:#101827;color:white;margin:0;padding:24px}main{max-width:950px;margin:auto}h1{margin-bottom:4px}.panel{background:#1d2b40;border-radius:14px;padding:20px;margin:20px 0}select,button{font:inherit;padding:10px;border-radius:8px}#keyboard{display:flex;height:230px;position:relative;min-width:600px}#wrap{overflow-x:auto}.white{flex:1;background:#f8fafc;border:1px solid #8b98a8;border-radius:0 0 5px 5px;color:#1b293d;display:flex;align-items:end;justify-content:center;padding-bottom:12px;cursor:pointer}.black{position:absolute;width:4.5%;height:62%;background:#111827;border:1px solid #64748b;border-radius:0 0 5px 5px;color:white;z-index:2;transform:translateX(-50%);cursor:pointer}.chord{background:#9ee6c8!important;color:#132c27!important}.active{background:#60b8ff!important;color:#102033!important}#note{font-size:36px;font-weight:700}label{display:inline-block;margin:8px 12px 8px 0}small{color:#b7c7da}#keyboard button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 0 10px;gap:5px;touch-action:manipulation;font-size:14px}kbd{font:600 12px system-ui;border:1px solid #8796aa88;padding:2px 3px;border-radius:4px}.black kbd{font-size:11px;padding:2px 1px}#keyboard .active{box-shadow:inset 0 -5px #2181c5}</style><main><h1>Musical Learning Tool</h1><p>Lower octave <b>A S D F G H J</b> &nbsp; · &nbsp; Upper octave <b>Q W E R T Y U</b><br><small>Hold Shift (⇧) with a marked letter for a black key. Press several letters together to play a chord.</small></p><section class="panel"><small>Note played</small><div id="note">—</div><div id="freq">Tap a piano key</div></section><section class="panel"><label>Root <select id="root"></select></label><label>Chord <select id="quality"><option value="none">None</option><option value="major">Major</option><option value="minor">Minor</option><option value="dim">Diminished</option><option value="aug">Augmented</option><option value="maj7">Major 7</option><option value="min7">Minor 7</option><option value="dom7">Dominant 7</option></select></label><button id="play">Play chord</button><p id="formula">Choose a chord to highlight its notes.</p><div id="wrap"><div id="keyboard"></div></div><p><small>Green keys form the selected chord. Blue shows held keys or the last note played.</small></p></section></main><script>(()=>{const names=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'],black=[1,3,6,8,10],forms={major:[0,4,7],minor:[0,3,7],dim:[0,3,6],aug:[0,4,8],maj7:[0,4,7,11],min7:[0,3,7,10],dom7:[0,4,7,10]};const root=document.querySelector('#root'),quality=document.querySelector('#quality'),kb=document.querySelector('#keyboard'),buttons=new Map();names.forEach((n,i)=>root.add(new Option(n,i)));let ctx,active=-1;
-const held=new Map(),letters='ASDFGHJQWERTYU',naturals=[0,2,4,5,7,9,11];
-function play(m){
- sound(m);active=m;
- document.querySelector('#note').textContent=names[m%12]+(Math.floor(m/12)-1);
- document.querySelector('#freq').textContent=(440*Math.pow(2,(m-69)/12)).toFixed(1)+' Hz';
- paint()
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Musical Learning Tool</title><style>
+:root{--mint:#7ee7c1;--warm:#ffb86b;--blue:#60b8ff;--ink:#f4f8ff;--mut:#b7c7da}
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;background:radial-gradient(circle at 20% 0,#1c3558,#0b1424 60%) fixed;color:var(--ink);margin:0;padding:clamp(12px,3vw,24px)}main{max-width:950px;margin:auto}h1{margin:0 0 4px}
+.panel{background:#162338ee;border:1px solid #3a5072;border-radius:16px;padding:clamp(14px,3vw,20px);margin:16px 0;box-shadow:0 8px 24px #0006}
+select,button{font:inherit;padding:10px 12px;border-radius:10px;border:1px solid #6f87a8;background:#0f1a2b;color:var(--ink)}#play{background:var(--warm);color:#2a1700;border:0;font-weight:700;cursor:pointer}
+small,.mut{color:var(--mut)}label{display:inline-block;margin:8px 12px 8px 0}
+#live{border-left:6px solid var(--mint)}#chord{font-size:clamp(28px,6vw,44px);font-weight:800;color:var(--mint);line-height:1.1}#sub{color:var(--warm);font-weight:700;margin:4px 0}
+#held{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;min-height:30px}.chip{background:#0b1424;border:1px solid var(--blue);color:var(--blue);border-radius:99px;padding:3px 11px;font-weight:700}
+#note{font-size:28px;font-weight:700}#freq{color:var(--mut)}p{margin:6px 0}
+#wrap{overflow-x:auto;padding-bottom:4px}#keyboard{display:flex;height:230px;position:relative;min-width:600px;user-select:none;-webkit-user-select:none}
+#keyboard button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 0 10px;gap:5px;touch-action:none;font-size:14px;cursor:pointer}
+.white{flex:1;background:#f8fafc;border:1px solid #8b98a8;border-radius:0 0 6px 6px;color:#1b293d}
+.black{position:absolute;width:4.5%;height:62%;background:#111827;border:1px solid #64748b;border-radius:0 0 6px 6px;color:#fff;z-index:2;transform:translateX(-50%)}
+#keyboard .guide{background:var(--mint);color:#102a24;box-shadow:inset 0 8px #14916a}
+#keyboard .on{background:var(--blue);color:#06182a;box-shadow:inset 0 -6px #1664a3;outline:3px solid #fff;outline-offset:-3px;z-index:3}
+#keyboard .guide.on{border:3px solid var(--mint)}
+kbd{font:600 12px system-ui;border:1px solid #8796aa88;padding:2px 3px;border-radius:4px}.black kbd{font-size:11px;padding:2px 1px}
+button:focus-visible,select:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
+@media(forced-colors:active){#keyboard .on{outline:4px solid Highlight}#keyboard .guide{border:3px dashed CanvasText}}
+
+/* QA override: append after the existing style */
+
+/* 1. Active white keys must not cover black keys.
+   z-index applies to flex items even without position, so keep white keys
+   low and put black keys, active or not, above them. */
+#keyboard .white{min-width:0;z-index:auto}
+#keyboard .white.on{z-index:1}
+#keyboard .black{z-index:4}
+#keyboard .black.on{z-index:5}
+
+/* 2. Stable live panel: fixed height, internal scrolling, compact note/freq */
+#live{
+  height:300px;
+  overflow-y:auto;
+  overflow-x:hidden;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+  padding:14px 16px;
 }
-window.addEventListener('keydown',e=>{
+#live>small{display:block;line-height:1.2}
+#live #chord{
+  font-size:clamp(26px,5vw,38px);
+  line-height:1.15;
+  height:1.15em;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+#live #sub{height:1.4em;margin:2px 0;line-height:1.4;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#live #held{
+  flex-wrap:nowrap;
+  height:36px;
+  min-height:36px;
+  margin:6px 0;
+  overflow-x:auto;
+  overflow-y:hidden;
+  align-items:center;
+  scrollbar-width:thin;
+}
+#live .chip{flex:0 0 auto;white-space:nowrap}
+#live #why{height:2.8em;margin:4px 0;line-height:1.4;overflow-y:auto}
+#live #bass{height:1.4em;margin:4px 0;line-height:1.4;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#live hr{margin:6px 0}
+
+/* Compact note and frequency on a single line */
+#live>small:last-of-type,
+#live #note,
+#live #freq{display:inline-block;vertical-align:baseline}
+#live #note{font-size:22px;line-height:1.3;margin:0 10px 0 6px;min-width:2.2em}
+#live #freq{font-size:14px;line-height:1.3;font-variant-numeric:tabular-nums}
+
+/* 3. Keyboard fits the viewport, with legible labels and no horizontal scroll trap */
+#wrap{touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}
+#keyboard{min-width:0;width:100%}
+
+@media(max-width:700px){
+  body{padding:8px}
+  .panel:has(#wrap){padding:10px 6px}
+  #keyboard{height:210px}
+  #keyboard button{font-size:12px;padding-bottom:8px;gap:4px;overflow:hidden}
+  #keyboard .white{border-radius:0 0 4px 4px}
+  #keyboard .black{width:5.5%;border-radius:0 0 4px 4px}
+  kbd{font-size:11px;padding:1px 2px}
+  .black kbd{font-size:10px;padding:1px}
+  #live{height:340px}
+}
+
+@media(max-width:420px){
+  #keyboard{height:190px}
+  #keyboard button{font-size:10px;padding-bottom:6px;gap:3px}
+  #keyboard .black{width:6.2%}
+  kbd{font-size:10px;padding:1px}
+  .black kbd{font-size:9px;padding:0}
+  #live{height:360px}
+  #live #chord{height:2.3em;white-space:normal;overflow-y:auto}
+}
+</style><main><h1>Musical Learning Tool</h1><p>Lower octave <b>A S D F G H J</b> &nbsp;·&nbsp; Upper octave <b>Q W E R T Y U</b><br><small>Hold Shift (⇧) with a marked letter for a black key. Press several letters together to play a chord.</small></p>
+<section class="panel" id="live" aria-live="polite"><small>Live chord from held keys</small><div id="chord">No keys held</div><div id="sub"></div><div id="held"></div><p id="why"></p><p id="bass" class="mut"></p><hr style="border-color:#3a5072"><small>Note played</small><div id="note">—</div><div id="freq">Tap a piano key</div></section>
+<section class="panel"><div id="wrap"><div id="keyboard" role="group" aria-label="Piano"></div></div></section>
+<section class="panel"><label>Root <select id="root"></select></label><label>Chord <select id="quality"><option value="none">None</option><option value="major">Major</option><option value="minor">Minor</option><option value="dim">Diminished</option><option value="aug">Augmented</option><option value="maj7">Major 7</option><option value="min7">Minor 7</option><option value="dom7">Dominant 7</option></select></label><button id="play">Play chord</button>
+<p id="formula">Choose a chord to highlight its notes.</p><p><small>Guide: green keys form the selected chord (a reference only, never used for detection). Blue keys with a white outline are keys you are holding now.</small></p></section></main>
+<script>(()=>{const names=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'],black=[1,3,6,8,10],forms={major:[0,4,7],minor:[0,3,7],dim:[0,3,6],aug:[0,4,8],maj7:[0,4,7,11],min7:[0,3,7,10],dom7:[0,4,7,10]},
+L={major:['major','major 3rd','perfect 5th'],minor:['minor','minor 3rd','perfect 5th'],dim:['diminished','minor 3rd','diminished 5th'],aug:['augmented','major 3rd','augmented 5th'],maj7:['major 7','major 3rd','perfect 5th','major 7th'],min7:['minor 7','minor 3rd','perfect 5th','minor 7th'],dom7:['dominant 7','major 3rd','perfect 5th','minor 7th']},
+INV=['Root position','First inversion','Second inversion','Third inversion'],iv=(q,i)=>i?L[q][i]:'root',$=s=>document.querySelector(s),
+root=$('#root'),quality=$('#quality'),kb=$('#keyboard'),buttons=new Map(),held=new Map(),letters='ASDFGHJQWERTYU',naturals=[0,2,4,5,7,9,11];
+names.forEach((n,i)=>root.add(new Option(n,i)));let ctx;
+const nm=m=>names[m%12]+(Math.floor(m/12)-1);
+function sound(m){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;ctx=ctx||new AC();ctx.resume();let t=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain();o.type='triangle';o.frequency.value=440*Math.pow(2,(m-69)/12);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.14,t+.025);g.gain.exponentialRampToValueAtTime(.0001,t+.9);o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.92)}
+function down(id,m){if(held.has(id))return;held.set(id,m);sound(m);$('#note').textContent=nm(m);$('#freq').textContent=(440*Math.pow(2,(m-69)/12)).toFixed(1)+' Hz';paint()}
+function up(id){if(held.delete(id))paint()}
+function clearAll(){held.clear();paint()}
+function analyze(ms){
+ if(!ms.length)return['No keys held','','Press and hold a few keys at once (try A, D and G). The chord name appears here, with a plain explanation.',''];
+ const pcs=[...new Set(ms.map(m=>m%12))],bs=ms[0]%12,hit=[],part=[];
+ for(let r=0;r<12;r++)for(const q in forms){const s=forms[q].map(x=>(r+x)%12),all=pcs.every(p=>s.includes(p));
+  if(all&&s.length==pcs.length)hit.push({r,q,s});else if(all&&s.length>pcs.length)part.push(names[r]+' '+L[q][0]+' (add '+s.filter(p=>!pcs.includes(p)).map(p=>names[p]).join(' + ')+')')}
+ const dup=ms.length>pcs.length?` Octave duplicates: ${ms.length} keys make ${pcs.length} distinct notes.`:'';
+ if(hit.length){const h=hit.find(x=>x.r==bs)||hit[0],d=h.s.indexOf(bs),R=names[h.r],alt=hit.filter(x=>x!=h).map(x=>names[x.r]+' '+L[x.q][0]);
+  return[R+' '+L[h.q][0]+(d?' / '+names[bs]:''),INV[d]+' · exact match',`${R} ${L[h.q][0]} = ${h.s.map((p,i)=>names[p]+' ('+iv(h.q,i)+')').join(' + ')}.`+dup+(alt.length?` Same notes also read as ${alt.join(', ')}.`:''),`Bass note ${names[bs]} is the ${iv(h.q,d)}${d?' — chord notes are rearranged above it.':' — chord is in root position.'}`]}
+ if(pcs.length==1)return[nm(ms[0]),'Single note','One note name is held; add more different notes to form a chord.'+dup,`Bass: ${names[bs]}`];
+ if(part.length)return['Partial chord','Not a full chord yet',`You are holding ${pcs.map(p=>names[p]).join(' + ')}, which is only part of a chord. Add the missing note to finish one, for example: ${part.slice(0,4).join(', ')}${part.length>4?' +'+(part.length-4)+' more':''}.`+dup,`Lowest note: ${names[bs]}`];
+ return['Unknown chord','No supported match',`${pcs.map(p=>names[p]).join(' + ')} is not one of the 7 supported qualities (major, minor, diminished, augmented, major 7, minor 7, dominant 7).`+dup,`Lowest note: ${names[bs]}`]}
+function paint(){
+ const ms=[...new Set(held.values())].sort((a,b)=>a-b),[t,s,w,b]=analyze(ms),f=forms[quality.value],pcs=f?f.map(x=>(+root.value+x)%12):[];
+ $('#chord').textContent=t;$('#sub').textContent=s;$('#why').textContent=w;$('#bass').textContent=b;
+ $('#held').innerHTML=ms.length?ms.map(m=>'<span class="chip">'+nm(m)+'</span>').join(''):'<small>Held notes: none</small>';
+ buttons.forEach((el,m)=>{const on=ms.includes(m);el.classList.toggle('guide',pcs.includes(m%12));el.classList.toggle('on',on);el.setAttribute('aria-pressed',on)});
+ $('#formula').textContent=pcs.length?'Guide — '+names[+root.value]+' '+quality.options[quality.selectedIndex].text+': '+pcs.map(i=>names[i]).join(' · '):'Choose a chord to highlight its notes.'}
+addEventListener('keydown',e=>{
  if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest?.('input,textarea,select,[contenteditable]'))return;
  const i=letters.indexOf(e.code.slice(3));
- if(!/^Key[A-Z]$/.test(e.code)||i<0||e.repeat||held.has(e.code))return;
- let m=48+12*Math.floor(i/7)+naturals[i%7];
- if(e.shiftKey&&black.includes((m+1)%12))m++;
- e.preventDefault();held.set(e.code,m);play(m);
-});
-window.addEventListener('keyup',e=>{if(held.delete(e.code))paint()});
-window.addEventListener('blur',()=>{held.clear();active=-1;paint()});
-function sound(m){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;ctx=ctx||new AC();ctx.resume();let t=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain();o.type='triangle';o.frequency.value=440*Math.pow(2,(m-69)/12);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.14,t+.025);g.gain.exponentialRampToValueAtTime(.0001,t+.9);o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.92)}function chord(){let f=forms[quality.value];return f?f.map(x=>(+root.value+x)%12):[]}function paint(){const pcs=chord();buttons.forEach((b,m)=>{b.classList.toggle('chord',pcs.includes(m%12));b.classList.toggle('active',held.size?[...held.values()].includes(m):m===active)});document.querySelector('#formula').textContent=pcs.length?names[+root.value]+' '+quality.options[quality.selectedIndex].text+': '+pcs.map(i=>names[i]).join(' · '):'Choose a chord to highlight its notes.'}for(let m=48;m<72;m++){let b=document.createElement('button'),isBlack=black.includes(m%12);b.className=isBlack?'black':'white';b.textContent=names[m%12];
-const letter=letters[7*Math.floor((m-48)/12)+naturals.indexOf(m%12-Number(isBlack))];
-let tag=document.createElement('kbd');tag.textContent=(isBlack?'⇧':'')+letter;b.append(tag);
-b.setAttribute('aria-keyshortcuts',(isBlack?'Shift+':'')+letter);
-b.setAttribute('aria-label',names[m%12]+(Math.floor(m/12)-1));if(isBlack){let whites=Array.from({length:m-48},(_,i)=>48+i).filter(x=>!black.includes(x%12)).length;b.style.left=whites/14*100+'%'}b.addEventListener('pointerdown',e=>{e.preventDefault();play(m)});b.addEventListener('click',e=>{if(e.detail===0&&!e.pointerType)play(m)});kb.append(b);buttons.set(m,b)}root.onchange=quality.onchange=e=>{paint();e.target.blur()};document.querySelector('#play').onclick=()=>{if(quality.value==='none')quality.value='major';paint();forms[quality.value].forEach(i=>sound(60+(+root.value+i)%12))};paint()})();</script></html>
+ if(!/^Key[A-Z]$/.test(e.code)||i<0||e.repeat||held.has('k'+e.code))return;
+ let m=48+12*Math.floor(i/7)+naturals[i%7];if(e.shiftKey&&black.includes((m+1)%12))m++;
+ e.preventDefault();down('k'+e.code,m)});
+addEventListener('keyup',e=>up('k'+e.code));
+addEventListener('blur',clearAll);document.addEventListener('visibilitychange',()=>document.hidden&&clearAll());
+for(let m=48;m<72;m++){let b=document.createElement('button'),isBlack=black.includes(m%12);b.type='button';b.className=isBlack?'black':'white';b.textContent=names[m%12];
+ const letter=letters[7*Math.floor((m-48)/12)+naturals.indexOf(m%12-Number(isBlack))];
+ let tag=document.createElement('kbd');tag.textContent=(isBlack?'⇧':'')+letter;b.append(tag);
+ b.setAttribute('aria-keyshortcuts',(isBlack?'Shift+':'')+letter);b.setAttribute('aria-label',nm(m));
+ if(isBlack){let whites=Array.from({length:m-48},(_,i)=>48+i).filter(x=>!black.includes(x%12)).length;b.style.left=whites/14*100+'%'}
+ b.addEventListener('pointerdown',e=>{e.preventDefault();try{b.setPointerCapture(e.pointerId)}catch(_){}down('p'+e.pointerId,m)});
+ ['pointerup','pointercancel','lostpointercapture'].forEach(t=>b.addEventListener(t,e=>up('p'+e.pointerId)));
+ b.addEventListener('contextmenu',e=>e.preventDefault());
+ b.addEventListener('click',e=>{if(e.detail===0){const id='c'+m;down(id,m);setTimeout(()=>up(id),350)}});
+ kb.append(b);buttons.set(m,b)}
+root.onchange=quality.onchange=e=>{paint();e.target.blur()};
+$('#play').onclick=()=>{if(quality.value==='none')quality.value='major';paint();forms[quality.value].forEach(i=>sound(60+(+root.value+i)%12))};
+paint()})();</script></html>
